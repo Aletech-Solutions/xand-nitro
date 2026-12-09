@@ -79,4 +79,98 @@ To change ports, update:
 
 After making changes, restart the services: `just restart-all` or rebuild containers.
 
+## Deployment (xand-nitro)
+
+This section describes how to deploy the Nitro Docker environment on a dedicated server (e.g. `192.168.0.13`).
+
+### Prerequisites
+- A Linux server with Docker and Docker Compose installed.
+- The repository cloned onto the server.
+- Git submodules initialized: `git submodule update --init --recursive`.
+
+### Step 1: Update IP addresses in configuration files
+The default configuration points to `192.168.0.13`. If your server has a different IP or domain, update these files:
+
+**Browser-facing URLs (must use the server's real IP/domain):**
+- `nitro/configuration/nitro-react/public/renderer-config.json`
+  - Update: `socket.url`, `asset.url`, `image.library.url`, `hof.furni.url`
+  - Example: `"socket.url": "ws://YOUR-SERVER-IP:2096"`
+
+**Internal converter URLs (keep as `127.0.0.1`):**
+- `nitro/configuration/nitro-converter/configuration.json`
+  - These run inside the nitro container and fetch from the SWF server in the same container. Using `127.0.0.1` avoids hairpin NAT issues on hosts with restrictive FORWARD policies (e.g., ufw DROP).
+
+**Server binding (keep as `0.0.0.0`):**
+- `emulator/config.ini` - Keep `game.host=0.0.0.0` and `rcon.host=0.0.0.0` to listen on all interfaces.
+
+### Step 2: Configure firewall
+Open the following ports:
+- **3004**: Game server (Arcturus emulator)
+- **3001**: RCON server
+- **2096**: WebSocket connection
+- **8083**: Assets HTTP server
+- **8081**: SWF HTTP server
+- **1080**: Nitro React dev server
+
+Example with ufw:
+```bash
+ufw allow 3004/tcp
+ufw allow 3001/tcp
+ufw allow 2096/tcp
+ufw allow 8083/tcp
+ufw allow 8081/tcp
+ufw allow 1080/tcp
+```
+
+### Step 3: Build and start services
+```bash
+just install        # Initialize git submodules
+just start-all      # Start MySQL, Arcturus emulator, and Nitro
+```
+
+Wait 5-10 minutes for the first build (Arcturus compiles from source, Nitro installs dependencies).
+
+### Step 4: Extract assets
+After the services are running, extract the game assets:
+```bash
+just extract-nitro-assets
+```
+
+This converts SWF files to Nitro format and populates `nitro/nitro-assets`.
+
+### Step 5: Access the hotel
+Open your browser and navigate to:
+```
+http://YOUR-SERVER-IP:1080?sso=123
+```
+
+The `?sso=123` parameter is a default SSO ticket for development access.
+
+### Troubleshooting
+
+**"20% error" or missing ExternalText:**
+The assets haven't been extracted yet. Run `just extract-nitro-assets`.
+
+**Asset extraction hangs:**
+Check that `nitro/configuration/nitro-converter/configuration.json` uses `127.0.0.1` (not the server IP) for source URLs. This avoids hairpin NAT issues.
+
+**Services won't start:**
+Check Docker logs: `docker-compose logs [arcturus|nitro|mysql]`
+
+**Restart after config changes:**
+```bash
+just restart-arcturus   # After changing emulator/config.ini
+just restart-nitro      # After changing nitro/configuration/*
+```
+
+### MySQL credentials (for reference)
+```
+MYSQL_ROOT_PASSWORD=arcturus_root_pw
+MYSQL_USER=arcturus_user
+MYSQL_PASSWORD=arcturus_pw
+MYSQL_DATABASE=arcturus
+```
+
+Access MySQL console: `just mysql`
+
 ### Have fun <3
